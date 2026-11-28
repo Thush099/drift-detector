@@ -164,6 +164,19 @@ class TestCLI:
         assert "adaptive (adwin)" in captured
         assert "adaptive (page_hinkley)" in captured
 
+    def test_cli_invalid_stream_args_report_clean_error(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with pytest.raises(SystemExit) as excinfo:
+            cli_main.main(["--data-size", "5"])
+        assert excinfo.value.code == 2
+        assert "data_size" in capsys.readouterr().err
+
+        with pytest.raises(SystemExit) as excinfo:
+            cli_main.main(["--data-size", "100", "--drift-at", "500"])
+        assert excinfo.value.code == 2
+        assert "drift_at" in capsys.readouterr().err
+
     def test_cli_subprocess_smoke(self) -> None:
         repo_root = Path(__file__).resolve().parents[1]
         proc = subprocess.run(
@@ -267,6 +280,12 @@ class TestStreamParameterValidation:
         with pytest.raises(ValueError, match="noise_std must be finite and >= 0"):
             generate_concept_drift_stream(data_size=100, drift_at=50, noise_std=bad)
 
-    def test_cli_reports_shift_magnitude_not_stream_rows(self) -> None:
-        with pytest.raises(ValueError, match="shift_magnitude must be finite"):
-            cli_main.main(["--data-size", "100", "--drift-at", "50", "--shift-magnitude", "nan"])
+    def test_cli_reports_shift_magnitude_not_stream_rows(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with pytest.raises(SystemExit) as excinfo:
+            cli_main.main(
+                ["--data-size", "100", "--drift-at", "50", "--shift-magnitude", "nan"]
+            )
+        assert excinfo.value.code == 2
+        assert "shift_magnitude must be finite" in capsys.readouterr().err

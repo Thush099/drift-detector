@@ -87,13 +87,16 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     warmup_size = min(100, max(20, args.drift_at // 2 if args.drift_at > 0 else args.data_size // 5))
-    X, y = generate_concept_drift_stream(
-        data_size=args.data_size,
-        drift_at=args.drift_at,
-        shift_magnitude=args.shift_magnitude,
-        drift_type=args.drift_type,
-        seed=args.seed,
-    )
+    try:
+        X, y = generate_concept_drift_stream(
+            data_size=args.data_size,
+            drift_at=args.drift_at,
+            shift_magnitude=args.shift_magnitude,
+            drift_type=args.drift_type,
+            seed=args.seed,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
 
     pipeline = DriftDetectorPipeline(
         detector=args.detector,

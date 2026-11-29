@@ -92,6 +92,15 @@ clean, stationary stream), so the tool can gate or alert in a scheduled pipeline
 python main.py --detector both --fail-on drift
 ```
 
+### Exporting drift events
+
+Pass `--drift-events-csv` to write one row per detected drift event (stream step,
+detector, pre/post means, magnitude) for alerting or plotting:
+
+```bash
+python main.py --detector both --drift-events-csv drift_events.csv
+```
+
 An unknown level is rejected by argparse rather than silently disabling the gate.
 
 ## Running Tests

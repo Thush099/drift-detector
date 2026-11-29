@@ -289,3 +289,39 @@ class TestStreamParameterValidation:
             )
         assert excinfo.value.code == 2
         assert "shift_magnitude must be finite" in capsys.readouterr().err
+
+
+def test_cli_exports_drift_events_csv(tmp_path):
+    from main import main as cli_main
+
+    csv_path = tmp_path / "events.csv"
+    code = cli_main(
+        [
+            "--detector", "both",
+            "--data-size", "400",
+            "--drift-at", "200",
+            "--drift-events-csv", str(csv_path),
+        ]
+    )
+    assert code == 0
+    rows = csv_path.read_text().strip().splitlines()
+    assert rows[0] == "step,detector,pre_mean,post_mean,magnitude"
+    for row in rows[1:]:
+        assert len(row.split(",")) == 5
+
+
+def test_cli_drift_events_csv_write_failure_is_clean(tmp_path, capsys):
+    from main import main as cli_main
+
+    blocked = tmp_path / "a-directory"
+    blocked.mkdir()
+    code = cli_main(
+        [
+            "--detector", "both",
+            "--data-size", "200",
+            "--drift-at", "100",
+            "--drift-events-csv", str(blocked),
+        ]
+    )
+    assert code == 2
+    assert "cannot write drift events CSV" in capsys.readouterr().err

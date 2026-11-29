@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import logging
+import sys
 
 from config import DriftDetectorConfig
+from src.detectors import DriftEvent
 from src.pipeline import DriftDetectorPipeline, PipelineResult
 from src.utils import generate_concept_drift_stream
 
@@ -60,7 +63,34 @@ def build_parser() -> argparse.ArgumentParser:
             "produced any drift event. Default 'none' always exits 0."
         ),
     )
+    parser.add_argument(
+        "--drift-events-csv",
+        "--drift_events_csv",
+        dest="drift_events_csv",
+        default=None,
+        help="Optional path to write one row per detected drift event to a CSV.",
+    )
     return parser
+
+
+EVENTS_CSV_FIELDS = ("step", "detector", "pre_mean", "post_mean", "magnitude")
+
+
+def write_events_csv(events: list[DriftEvent], path: str) -> None:
+    """Write one row per detected drift event to a CSV."""
+    with open(path, "w", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(EVENTS_CSV_FIELDS)
+        for event in events:
+            writer.writerow(
+                [
+                    event.step,
+                    event.detector,
+                    event.pre_mean,
+                    event.post_mean,
+                    event.magnitude,
+                ]
+            )
 
 
 def exit_code_for(result: PipelineResult, fail_on: str) -> int:
@@ -104,6 +134,16 @@ def main(argv: list[str] | None = None) -> int:
         seed=args.seed,
     )
     result = pipeline.run(X, y, drift_at=args.drift_at)
+    if args.drift_events_csv:
+        try:
+            write_events_csv(result.events, args.drift_events_csv)
+        except OSError as exc:
+            print(
+                f"error: cannot write drift events CSV '{args.drift_events_csv}': {exc}",
+                file=sys.stderr,
+            )
+            return 2
+        print(f"Drift events written to {args.drift_events_csv}")
     print(result.format_summary())
     return exit_code_for(result, args.fail_on)
 

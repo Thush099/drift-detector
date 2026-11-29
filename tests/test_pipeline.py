@@ -177,6 +177,15 @@ class TestCLI:
         assert excinfo.value.code == 2
         assert "drift_at" in capsys.readouterr().err
 
+    def test_cli_min_stream_length_completes_without_crash(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        exit_code = cli_main.main(["--data-size", "20", "--drift-at", "10", "--seed", "7"])
+        assert exit_code == 0
+        captured = capsys.readouterr().out
+        assert "Stream length: 20" in captured
+        assert "evaluated: 1" in captured
+
     def test_cli_subprocess_smoke(self) -> None:
         repo_root = Path(__file__).resolve().parents[1]
         proc = subprocess.run(

@@ -116,7 +116,11 @@ def main(argv: list[str] | None = None) -> int:
         format="%(levelname)s %(name)s: %(message)s",
     )
 
-    warmup_size = min(100, max(20, args.drift_at // 2 if args.drift_at > 0 else args.data_size // 5))
+    warmup_size = min(
+        100,
+        max(20, args.drift_at // 2 if args.drift_at > 0 else args.data_size // 5),
+        args.data_size - 1,
+    )
     try:
         X, y = generate_concept_drift_stream(
             data_size=args.data_size,
@@ -133,7 +137,10 @@ def main(argv: list[str] | None = None) -> int:
         warmup_size=warmup_size,
         seed=args.seed,
     )
-    result = pipeline.run(X, y, drift_at=args.drift_at)
+    try:
+        result = pipeline.run(X, y, drift_at=args.drift_at)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.drift_events_csv:
         try:
             write_events_csv(result.events, args.drift_events_csv)

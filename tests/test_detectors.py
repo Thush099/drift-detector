@@ -100,7 +100,9 @@ class TestPageHinkleyDetector:
     def test_abrupt_upward_and_downward_two_sided(self) -> None:
         rng = np.random.default_rng(11)
         up_stream = np.concatenate([rng.normal(0.2, 0.1, 200), rng.normal(2.5, 0.1, 200)])
-        det_up = PageHinkleyDetector(delta=0.005, threshold=50.0, alpha=1.0, min_instances=30, mode="both")
+        det_up = PageHinkleyDetector(
+            delta=0.005, threshold=50.0, alpha=1.0, min_instances=30, mode="both"
+        )
         hits_up = [i for i, val in enumerate(up_stream) if det_up.update(val)]
         assert len(hits_up) >= 1
         assert 200 <= hits_up[0] < 245
@@ -109,7 +111,9 @@ class TestPageHinkleyDetector:
         assert det_up.last_post_mean is not None and det_up.last_post_mean > 2.0
 
         down_stream = np.concatenate([rng.normal(2.5, 0.1, 200), rng.normal(0.2, 0.1, 200)])
-        det_down = PageHinkleyDetector(delta=0.005, threshold=50.0, alpha=1.0, min_instances=30, mode="both")
+        det_down = PageHinkleyDetector(
+            delta=0.005, threshold=50.0, alpha=1.0, min_instances=30, mode="both"
+        )
         hits_down = [i for i, val in enumerate(down_stream) if det_down.update(val)]
         assert len(hits_down) >= 1
         assert 200 <= hits_down[0] < 245
@@ -118,7 +122,9 @@ class TestPageHinkleyDetector:
     def test_directional_mode_ignores_opposite_shift(self) -> None:
         rng = np.random.default_rng(5)
         down_stream = np.concatenate([rng.normal(3.0, 0.1, 200), rng.normal(0.2, 0.1, 200)])
-        det_up_only = PageHinkleyDetector(delta=0.005, threshold=50.0, alpha=1.0, min_instances=30, mode="up")
+        det_up_only = PageHinkleyDetector(
+            delta=0.005, threshold=50.0, alpha=1.0, min_instances=30, mode="up"
+        )
         hits = [i for i, val in enumerate(down_stream) if det_up_only.update(val)]
         assert hits == []
 
@@ -150,9 +156,7 @@ class TestPageHinkleyDetector:
             {"min_instances": 2.5},
         ],
     )
-    def test_rejects_non_finite_and_non_integer_parameters(
-        self, kwargs: dict[str, float]
-    ) -> None:
+    def test_rejects_non_finite_and_non_integer_parameters(self, kwargs: dict[str, float]) -> None:
         with pytest.raises(ValueError):
             PageHinkleyDetector(**kwargs)  # type: ignore[arg-type]
 

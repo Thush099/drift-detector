@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from numbers import Integral
-from typing import Literal, Optional, Sequence
+from typing import Literal
 
 import numpy as np
 
@@ -16,7 +17,7 @@ def generate_concept_drift_stream(
     drift_type: Literal["abrupt", "gradual"] = "abrupt",
     n_features: int = 3,
     noise_std: float = 0.2,
-    transition_width: Optional[int] = None,
+    transition_width: int | None = None,
     seed: int = 42,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Generate a synthetic regression stream ``(X, y)`` with optional concept drift.
@@ -103,5 +104,5 @@ def compute_regression_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[s
     """Compute MAE, MSE, and RMSE for predictions against ground truth."""
     residuals = np.asarray(y_true, dtype=np.float64) - np.asarray(y_pred, dtype=np.float64)
     mae = float(np.mean(np.abs(residuals)))
-    mse = float(np.mean(residuals ** 2))
+    mse = float(np.mean(residuals**2))
     return {"mae": mae, "mse": mse, "rmse": float(np.sqrt(mse))}

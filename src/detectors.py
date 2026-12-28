@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from collections import deque
 from dataclasses import asdict, dataclass
-import math
 from numbers import Integral
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 import numpy as np
 
@@ -35,9 +35,9 @@ class BaseDriftDetector(ABC):
     def __init__(self) -> None:
         self.total_seen: int = 0
         self.n_detections: int = 0
-        self.last_pre_mean: Optional[float] = None
-        self.last_post_mean: Optional[float] = None
-        self.last_magnitude: Optional[float] = None
+        self.last_pre_mean: float | None = None
+        self.last_post_mean: float | None = None
+        self.last_magnitude: float | None = None
 
     @abstractmethod
     def update(self, value: float) -> bool:
@@ -68,6 +68,8 @@ class ADWINDetector(BaseDriftDetector):
     """
 
     name: str = "adwin"
+    min_window: int
+    delta: float
 
     def __init__(self, delta: float = 0.002, min_window: int = 10) -> None:
         if not math.isfinite(delta) or not 0.0 < delta < 1.0:
@@ -110,14 +112,14 @@ class ADWINDetector(BaseDriftDetector):
         recent = np.arange(recent_start, high + 1, dtype=np.int64)
         return np.unique(np.concatenate([coarse, recent]))
 
-    def _find_best_cut(self) -> Optional[tuple[int, float, float]]:
+    def _find_best_cut(self) -> tuple[int, float, float] | None:
         """Evaluate Hoeffding cut criterion and return (cut_idx, mu_0, mu_1) if triggered."""
         n = len(self._window)
         if n < 2 * self.min_window:
             return None
 
         arr = np.asarray(self._window, dtype=np.float64)
-        value_range = float(arr.max() - arr.min())
+        value_range = float(np.max(arr) - np.min(arr))
         if value_range <= 1e-12:
             return None
 
@@ -152,7 +154,7 @@ class ADWINDetector(BaseDriftDetector):
             return False
 
         dropped_elements: list[float] = []
-        cut_result: Optional[tuple[int, float, float]] = first_cut
+        cut_result: tuple[int, float, float] | None = first_cut
         while cut_result is not None:
             cut_idx, _, _ = cut_result
             dropped_elements.extend(self._window[:cut_idx])
@@ -177,6 +179,10 @@ class PageHinkleyDetector(BaseDriftDetector):
     """
 
     name: str = "page_hinkley"
+    alpha: float
+    delta: float
+    min_instances: int
+    threshold: float
 
     def __init__(
         self,
@@ -192,7 +198,11 @@ class PageHinkleyDetector(BaseDriftDetector):
             raise ValueError(f"threshold must be finite and > 0, got {threshold}")
         if not math.isfinite(alpha) or not 0.0 < alpha <= 1.0:
             raise ValueError(f"alpha must be finite and in (0, 1], got {alpha}")
-        if isinstance(min_instances, bool) or not isinstance(min_instances, Integral) or min_instances < 1:
+        if (
+            isinstance(min_instances, bool)
+            or not isinstance(min_instances, Integral)
+            or min_instances < 1
+        ):
             raise ValueError(f"min_instances must be an integer >= 1, got {min_instances}")
         if mode not in ("both", "up", "down"):
             raise ValueError(f"mode must be 'both', 'up', or 'down', got {mode!r}")
@@ -203,7 +213,7 @@ class PageHinkleyDetector(BaseDriftDetector):
         self.alpha = float(alpha)
         self.min_instances = int(min_instances)
         self.mode: Literal["both", "up", "down"] = mode
-        self.last_direction: Optional[str] = None
+        self.last_direction: str | None = None
 
         self._n: int = 0
         self._mean: float = 0.0
@@ -302,7 +312,9 @@ class PageHinkleyDetector(BaseDriftDetector):
             pre_mean, post_mean = self._compute_segment_means(self._pre_count_up, self._pre_sum_up)
         else:
             direction = "down"
-            pre_mean, post_mean = self._compute_segment_means(self._pre_count_down, self._pre_sum_down)
+            pre_mean, post_mean = self._compute_segment_means(
+                self._pre_count_down, self._pre_sum_down
+            )
 
         self.last_direction = direction
         self.last_pre_mean = float(pre_mean)

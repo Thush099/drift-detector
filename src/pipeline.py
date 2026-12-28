@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import logging
 import math
-from typing import Any, Literal, Optional
+from dataclasses import dataclass, field
+from typing import Any, Literal
 
 import numpy as np
 
@@ -50,7 +50,7 @@ class PipelineResult:
     detector_mode: str
     data_size: int
     warmup_size: int
-    drift_at: Optional[int]
+    drift_at: int | None
     static_overall_mae: float
     static_overall_mse: float
     static_post_drift_mae: float
@@ -144,7 +144,9 @@ class DriftDetectorPipeline:
         seed: int = 42,
     ) -> None:
         if detector not in ("adwin", "page_hinkley", "both"):
-            raise ValueError(f"detector must be 'adwin', 'page_hinkley', or 'both', got {detector!r}")
+            raise ValueError(
+                f"detector must be 'adwin', 'page_hinkley', or 'both', got {detector!r}"
+            )
         if warmup_size < 10:
             raise ValueError(f"warmup_size must be >= 10, got {warmup_size}")
         if not 0.0 < adwin_delta < 1.0:
@@ -225,7 +227,11 @@ class DriftDetectorPipeline:
             if det.update(err):
                 pre_mean = float(det.last_pre_mean if det.last_pre_mean is not None else 0.0)
                 post_mean = float(det.last_post_mean if det.last_post_mean is not None else err)
-                magnitude = float(det.last_magnitude if det.last_magnitude is not None else abs(post_mean - pre_mean))
+                magnitude = float(
+                    det.last_magnitude
+                    if det.last_magnitude is not None
+                    else abs(post_mean - pre_mean)
+                )
                 event = DriftEvent(
                     step=t,
                     detector=det_name,
@@ -263,7 +269,7 @@ class DriftDetectorPipeline:
             else:
                 model.partial_fit(x_t.reshape(1, -1), np.array([y_t], dtype=np.float64))
 
-        y_eval = y[self.warmup_size:]
+        y_eval = y[self.warmup_size :]
         overall = compute_regression_metrics(y_eval, preds)
         post = compute_regression_metrics(y_eval[post_eval_slice], preds[post_eval_slice])
 
@@ -283,7 +289,7 @@ class DriftDetectorPipeline:
         self,
         X: np.ndarray,
         y: np.ndarray,
-        drift_at: Optional[int] = None,
+        drift_at: int | None = None,
     ) -> PipelineResult:
         """Execute streaming evaluation, drift detection, and adaptive retraining."""
         X_arr = np.asarray(X, dtype=np.float64)
@@ -298,9 +304,7 @@ class DriftDetectorPipeline:
         non_finite_X = np.argwhere(~np.isfinite(X_arr))
         if non_finite_X.size:
             row, column = (int(index) for index in non_finite_X[0])
-            raise ValueError(
-                f"X contains a non-finite value at row {row}, column {column}"
-            )
+            raise ValueError(f"X contains a non-finite value at row {row}, column {column}")
         non_finite_y = np.flatnonzero(~np.isfinite(y_arr))
         if non_finite_y.size:
             raise ValueError(f"y contains a non-finite value at row {int(non_finite_y[0])}")
@@ -315,8 +319,8 @@ class DriftDetectorPipeline:
         base_model = OnlineRegressor(learning_rate=self.learning_rate, seed=self.seed)
         base_model.fit(X_arr[: self.warmup_size], y_arr[: self.warmup_size])
 
-        y_eval = y_arr[self.warmup_size:]
-        static_preds = base_model.predict(X_arr[self.warmup_size:])
+        y_eval = y_arr[self.warmup_size :]
+        static_preds = base_model.predict(X_arr[self.warmup_size :])
 
         if drift_at is not None and self.warmup_size <= drift_at < len(X_arr):
             post_eval_slice = slice(drift_at - self.warmup_size, None)
@@ -324,9 +328,13 @@ class DriftDetectorPipeline:
             post_eval_slice = slice(0, None)
 
         static_overall = compute_regression_metrics(y_eval, static_preds)
-        static_post = compute_regression_metrics(y_eval[post_eval_slice], static_preds[post_eval_slice])
+        static_post = compute_regression_metrics(
+            y_eval[post_eval_slice], static_preds[post_eval_slice]
+        )
 
-        detector_names = ["adwin", "page_hinkley"] if self.detector_mode == "both" else [self.detector_mode]
+        detector_names = (
+            ["adwin", "page_hinkley"] if self.detector_mode == "both" else [self.detector_mode]
+        )
         runs: dict[str, DetectorRunSummary] = {}
         all_events: list[DriftEvent] = []
 

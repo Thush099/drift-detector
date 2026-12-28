@@ -130,7 +130,9 @@ class TestDriftDetectorPipeline:
             pipeline.run(X, y)
 
         X_good, y_good = generate_concept_drift_stream(data_size=300, drift_at=150, seed=7)
-        res = DriftDetectorPipeline(detector="both", warmup_size=50, seed=7).run(X_good, y_good, drift_at=150)
+        res = DriftDetectorPipeline(detector="both", warmup_size=50, seed=7).run(
+            X_good, y_good, drift_at=150
+        )
         payload = res.to_dict()
         assert payload["detector_mode"] == "both"
         assert "static" in payload and "adaptive" in payload and "runs" in payload
@@ -201,7 +203,7 @@ class TestCLI:
 
 class TestFailOnExitCode:
     @staticmethod
-    def _result(events: list) -> "object":
+    def _result(events: list) -> object:
         from src.pipeline import PipelineResult
 
         return PipelineResult(
@@ -293,9 +295,7 @@ class TestStreamParameterValidation:
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         with pytest.raises(SystemExit) as excinfo:
-            cli_main.main(
-                ["--data-size", "100", "--drift-at", "50", "--shift-magnitude", "nan"]
-            )
+            cli_main.main(["--data-size", "100", "--drift-at", "50", "--shift-magnitude", "nan"])
         assert excinfo.value.code == 2
         assert "shift_magnitude must be finite" in capsys.readouterr().err
 
@@ -306,10 +306,14 @@ def test_cli_exports_drift_events_csv(tmp_path):
     csv_path = tmp_path / "events.csv"
     code = cli_main(
         [
-            "--detector", "both",
-            "--data-size", "400",
-            "--drift-at", "200",
-            "--drift-events-csv", str(csv_path),
+            "--detector",
+            "both",
+            "--data-size",
+            "400",
+            "--drift-at",
+            "200",
+            "--drift-events-csv",
+            str(csv_path),
         ]
     )
     assert code == 0
@@ -326,10 +330,14 @@ def test_cli_drift_events_csv_write_failure_is_clean(tmp_path, capsys):
     blocked.mkdir()
     code = cli_main(
         [
-            "--detector", "both",
-            "--data-size", "200",
-            "--drift-at", "100",
-            "--drift-events-csv", str(blocked),
+            "--detector",
+            "both",
+            "--data-size",
+            "200",
+            "--drift-at",
+            "100",
+            "--drift-events-csv",
+            str(blocked),
         ]
     )
     assert code == 2

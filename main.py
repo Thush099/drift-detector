@@ -107,6 +107,9 @@ def exit_code_for(result: PipelineResult, fail_on: str) -> int:
     return 1 if result.events else 0
 
 
+logger = logging.getLogger("drift_detector")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)

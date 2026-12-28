@@ -45,7 +45,7 @@ class OnlineRegressor:
             random_state=self.seed,
         )
 
-    def fit(self, X: np.ndarray, y: np.ndarray) -> "OnlineRegressor":
+    def fit(self, X: np.ndarray, y: np.ndarray) -> OnlineRegressor:
         """Fit initial or reset weights via regularized least squares."""
         X_arr = _ensure_2d(X)
         y_arr = np.asarray(y, dtype=np.float64).ravel()
@@ -65,11 +65,11 @@ class OnlineRegressor:
         self._is_fitted = True
         return self
 
-    def retrain(self, X: np.ndarray, y: np.ndarray) -> "OnlineRegressor":
+    def retrain(self, X: np.ndarray, y: np.ndarray) -> OnlineRegressor:
         """Retrain the model cleanly on a post-drift window."""
         return self.fit(X, y)
 
-    def partial_fit(self, X: np.ndarray, y: np.ndarray) -> "OnlineRegressor":
+    def partial_fit(self, X: np.ndarray, y: np.ndarray) -> OnlineRegressor:
         """Perform one incremental stochastic gradient update."""
         X_arr = _ensure_2d(X)
         y_arr = np.asarray(y, dtype=np.float64).ravel()
@@ -90,7 +90,7 @@ class OnlineRegressor:
                 arr = arr.reshape(-1, 1)
         return np.asarray(self._sgd.predict(arr), dtype=np.float64)
 
-    def clone(self) -> "OnlineRegressor":
+    def clone(self) -> OnlineRegressor:
         """Return an independent copy with identical weights and hyperparameters."""
         copy_model = OnlineRegressor(
             learning_rate=self.learning_rate,

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "drift-detector"
 version = "0.2.0"
-description = "Statistical distribution drift detector (KS, PSI, JS divergence) for ML pipelines."
+description = "Streaming concept drift detection (ADWIN, Page-Hinkley) with automatic model retraining."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"

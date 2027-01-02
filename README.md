@@ -1,68 +1,43 @@
 # Drift Detector
 
-Streaming concept drift detection and online model adaptation using **ADWIN** (Adaptive Windowing) and **Page-Hinkley** cumulative-deviation tests.
+Watches a regression model's error on a data stream, detects concept drift (ADWIN, Page-Hinkley) and retrains the model on the data after the change.
 
-## Problem Statement
+[![CI](https://github.com/Thush099/drift-detector/actions/workflows/tests.yml/badge.svg)](https://github.com/Thush099/drift-detector/actions/workflows/tests.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-When the conditional target relationship $P(y \mid X)$ changes over time (concept drift), a frozen model suffers severe post-drift degradation. `drift-detector` performs prequential (predict-then-observe) streaming evaluation, monitors scalar prediction errors in real time, isolates the post-drift regime upon detection, retrains an online regressor on clean post-drift data, and benchmarks adaptive recovery against a static non-retrained baseline.
+![Rolling error over a 1000-step stream: the static model's error stays high after the drift at step 500, while both adaptive models detect it, retrain and return to low error](docs/screenshot.png)
 
-## Algorithms
+Use this when observations arrive one at a time and labels follow soon after. To compare two batches of data (a reference set and a production batch), use [drift-tracker](https://github.com/Thush099/drift-tracker) instead.
 
-### 1. `ADWINDetector(delta=0.002, min_window=10)`
-- Maintains a variable-length sliding window $W$ of scalar prediction errors.
-- Evaluates split points $(W_0, W_1)$ with $|W_0|, |W_1| \ge \text{min\_window}$ against the Hoeffding cut criterion:
-  $$|\hat{\mu}_0 - \hat{\mu}_1| \ge \epsilon_{\text{cut}}, \quad \epsilon_{\text{cut}} = R \sqrt{\frac{1}{2m} \ln \frac{4}{\delta'}}, \quad m = \frac{n_0 n_1}{n_0 + n_1}, \quad \delta' = \frac{\delta}{\ln n}$$
-  where $R = \max(W) - \min(W)$ is the empirical window range.
-- Upon detection, drops stale pre-drift subwindows $W_0$ and records pre/post window means.
+## Why
 
-### 2. `PageHinkleyDetector(delta=0.005, threshold=50.0, alpha=1.0, min_instances=30, mode="both")`
-- Tracks the running mean $\bar{x}_t$ and $\alpha$-weighted cumulative deviations:
-  $$U_t = \alpha U_{t-1} + (x_t - \bar{x}_t - \delta), \quad PH_t^{\uparrow} = U_t - \min_{0 \le k \le t} U_k$$
-  $$L_t = \alpha L_{t-1} + (x_t - \bar{x}_t + \delta), \quad PH_t^{\downarrow} = \max_{0 \le k \le t} L_k - L_t$$
-- Supports two-sided (`"both"`) and directional (`"up"`, `"down"`) detection; triggers once `n >= min_instances` and resets accumulators cleanly for the new regime.
+When the relationship between inputs and target changes, a model trained once keeps making the old predictions. This project scores every prediction before learning from it, runs a change test on the error, and shows next to a frozen baseline what retraining on detection actually buys.
 
-### 3. `DriftDetectorPipeline`
-- Warm-up fits an `OnlineRegressor` (Ridge-initialized `SGDRegressor` with incremental `partial_fit` updates).
-- Monitors streaming absolute prediction errors $|y_t - \hat{y}_t|$ using ADWIN, Page-Hinkley, or both in parallel.
-- Records structured `DriftEvent(step, detector, pre_mean, post_mean, magnitude)` records, retrains cleanly on the isolated post-drift slice, and reports overall and post-drift MAE/MSE against a static baseline. The change-point estimator (`estimate_change_point`) validates its inputs, rejecting non-finite errors and an invalid `min_segment` rather than silently returning a misleading cut.
-
-## Installation
+## Quick start
 
 ```bash
-pip install -r requirements.txt
+git clone https://github.com/Thush099/drift-detector.git
+cd drift-detector
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e .
+
+python main.py          # both detectors on a synthetic stream with drift at step 500
+python ui/server.py     # the chart above, at http://127.0.0.1:8126
 ```
 
-## Usage
+## What happens on the default run
 
-Run the default comparison with both ADWIN and Page-Hinkley detectors:
+| Model | Drift detected at step | Post-drift MAE | Post-drift MSE |
+|---|---:|---:|---:|
+| Static baseline | never retrains | 3.9125 | 23.2140 |
+| Adaptive, ADWIN | 554 | 0.6050 | 2.8276 |
+| Adaptive, Page-Hinkley | 514 | 0.2882 | 0.7778 |
 
-```bash
-python main.py --detector both
-```
+The stream is synthetic (seed 42, abrupt shift of magnitude 3.0 at step 500), so these figures show how the pipeline behaves, not how it would do on your data.
 
-Additional CLI options:
-
-```bash
-python main.py \
-  --detector both \
-  --data-size 1000 \
-  --drift-at 500 \
-  --shift-magnitude 3.0 \
-  --drift-type abrupt \
-  --seed 42
-```
-
-Supported flags:
-- `--detector {adwin,page_hinkley,both}`
-- `--data-size INT`
-- `--drift-at INT`
-- `--shift-magnitude FLOAT`
-- `--drift-type {abrupt,gradual}`
-- `--seed INT`
-
-### Sample Output
-
-Output from `python main.py --detector both`:
+<details>
+<summary>Full output of <code>python main.py</code></summary>
 
 ```text
 INFO src.pipeline: Drift detected at step 554 (adwin): pre_mean=0.1634, post_mean=4.1641, magnitude=4.0007
@@ -82,33 +57,99 @@ Model Error Comparison (Static Baseline vs. Adaptive Retraining):
   adaptive (page_hinkley)         0.2293       0.4490           0.2882           0.7778          1
 ```
 
-## Gating a pipeline with `--fail-on`
+</details>
 
-By default the CLI always exits `0`, so a monitoring job cannot alert on drift.
-`--fail-on drift` exits `1` when the stream produced any drift event (and `0` on a
-clean, stationary stream), so the tool can gate or alert in a scheduled pipeline:
+## How it works
 
-```bash
-python main.py --detector both --fail-on drift
+```mermaid
+flowchart LR
+    S["Stream of (x, y)"] --> P["Predict y"]
+    P --> E["Absolute error"]
+    E --> D{"Drift test"}
+    D -->|"no change"| U["One SGD update"]
+    D -->|"change"| R["Refit on post-drift window"]
+    U --> P
+    R --> P
 ```
 
-### Exporting drift events
+Design choices:
 
-Pass `--drift-events-csv` to write one row per detected drift event (stream step,
-detector, pre/post means, magnitude) for alerting or plotting:
+- **Predict, then learn.** Each point is scored before the model sees its label, so the error is honest for a live stream.
+- **Two update modes.** Small `partial_fit` SGD steps between detections; a fresh Ridge fit after one, which recovers faster than waiting for SGD to move the old weights.
+- **Only post-drift data is used to retrain.** ADWIN already keeps that window. When it is too short, or for Page-Hinkley, a change-point estimate on the recent errors picks the start.
+- **Detectors reset after retraining,** so errors from the old model cannot trigger a second alarm.
+- **Page-Hinkley watches for rising error only** inside the pipeline. The detector class itself also supports two-sided and downward tests.
+
+In `both` mode each detector drives its own copy of the model, so the two can be compared side by side.
+
+## CLI
 
 ```bash
-python main.py --detector both --drift-events-csv drift_events.csv
+python main.py --detector page_hinkley --drift-type gradual --data-size 2000 --drift-at 800
 ```
 
-An unknown level is rejected by argparse rather than silently disabling the gate.
+| Flag | Default | Meaning |
+|---|---|---|
+| `--detector {adwin,page_hinkley,both}` | `both` | Which test to run |
+| `--data-size INT` | `1000` | Stream length (at least 20) |
+| `--drift-at INT` | `500` | Step where the concept changes |
+| `--shift-magnitude FLOAT` | `3.0` | Size of the change; `0` gives a stationary stream |
+| `--drift-type {abrupt,gradual}` | `abrupt` | Step change or linear ramp |
+| `--seed INT` | `42` | Stream and model seed |
+| `--fail-on {none,drift}` | `none` | `drift` exits `1` if any drift event occurred, for use in scheduled jobs |
+| `--drift-events-csv PATH` | off | One row per event: step, detector, pre mean, post mean, magnitude |
 
-## Running Tests
+## Library
+
+```python
+from src.pipeline import DriftDetectorPipeline
+from src.utils import generate_concept_drift_stream
+
+X, y = generate_concept_drift_stream(data_size=1000, drift_at=500, seed=42)
+result = DriftDetectorPipeline(detector="page_hinkley").run(X, y, drift_at=500)
+print([e.step for e in result.events], round(result.adaptive_post_drift_mae, 4))
+# [514] 0.2882
+```
+
+`run()` takes any finite `X` and `y` of equal length, so you can pass your own regression data. Detector thresholds are constructor arguments.
+
+<details>
+<summary>Detector formulas and parameters</summary>
+
+### 1. `ADWINDetector(delta=0.002, min_window=10)`
+- Maintains a variable-length sliding window $W$ of scalar prediction errors.
+- Evaluates split points $(W_0, W_1)$ with $|W_0|, |W_1| \ge \text{min\_window}$ against the Hoeffding cut criterion:
+  $$|\hat{\mu}_0 - \hat{\mu}_1| \ge \epsilon_{\text{cut}}, \quad \epsilon_{\text{cut}} = R \sqrt{\frac{1}{2m} \ln \frac{4}{\delta'}}, \quad m = \frac{n_0 n_1}{n_0 + n_1}, \quad \delta' = \frac{\delta}{\ln n}$$
+  where $R = \max(W) - \min(W)$ is the empirical window range.
+- Upon detection, drops stale pre-drift subwindows $W_0$ and records pre/post window means.
+
+### 2. `PageHinkleyDetector(delta=0.005, threshold=50.0, alpha=1.0, min_instances=30, mode="both")`
+- Tracks the running mean $\bar{x}_t$ and $\alpha$-weighted cumulative deviations:
+  $$U_t = \alpha U_{t-1} + (x_t - \bar{x}_t - \delta), \quad PH_t^{\uparrow} = U_t - \min_{0 \le k \le t} U_k$$
+  $$L_t = \alpha L_{t-1} + (x_t - \bar{x}_t + \delta), \quad PH_t^{\downarrow} = \max_{0 \le k \le t} L_k - L_t$$
+- Supports two-sided (`"both"`) and directional (`"up"`, `"down"`) detection; triggers once `n >= min_instances` and resets accumulators cleanly for the new regime.
+
+### Change-point estimate
+`estimate_change_point` rejects non-finite errors and an invalid `min_segment` instead of returning a misleading cut.
+
+</details>
+
+## Limitations
+
+- The CLI and web UI only run the built-in synthetic stream. Your own data goes through the library.
+- Regression only, with a linear model. Drift is judged from prediction error, so it needs true labels.
+- The ADWIN here keeps a plain window and checks every split, not the bucketed histogram of the original paper, so it gets slower as the window grows.
+- The post-drift metrics use the known drift point, which real streams do not give you.
+
+## Development
 
 ```bash
-pytest -v
+pip install -e ".[dev]"
+pytest
+ruff check . && ruff format --check .
+mypy config.py main.py src
 ```
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

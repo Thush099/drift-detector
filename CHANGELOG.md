@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Browser workbench (`ui/server.py`, `ui/index.html`) that runs `DriftDetectorPipeline.run()` on a synthetic stream.
+
+### Fixed
+- The workbench timeline plots the measured rolling errors, and accepts streams at the minimum size.
+
 ## [0.2.0] - 2026-12-28
 
 ### Added

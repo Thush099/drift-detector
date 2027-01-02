@@ -111,7 +111,9 @@ print([e.step for e in result.events], round(result.adaptive_post_drift_mae, 4))
 # [514] 0.2882
 ```
 
-`run()` takes any finite `X` and `y` of equal length, so you can pass your own regression data. Detector thresholds are constructor arguments.
+`run()` takes finite `X` and `y` of equal length, longer than `warmup_size` (default 100), so you can pass your own regression data. Detector thresholds are constructor arguments.
+
+Scale `X` and `y` to roughly unit size first, for example by standardising both with the mean and standard deviation of the warm-up rows. The model does not scale them for you. Its SGD step size is fixed, so large feature values make the weights diverge, and the detector settings are in the units of the error, so a large `y` can raise false alarms.
 
 <details>
 <summary>Detector formulas and parameters</summary>
@@ -138,7 +140,8 @@ print([e.step for e in result.events], round(result.adaptive_post_drift_mae, 4))
 
 - The CLI and web UI only run the built-in synthetic stream. Your own data goes through the library.
 - Regression only, with a linear model. Drift is judged from prediction error, so it needs true labels.
-- The ADWIN here keeps a plain window and checks every split, not the bucketed histogram of the original paper, so it gets slower as the window grows.
+- `X` and `y` must be roughly unit-scaled (see [Library](#library)). Unscaled features can make the adaptive model far worse than the frozen one.
+- The ADWIN here keeps a plain window, not the bucketed histogram of the original paper. It checks every split up to 4000 points; beyond that it checks the newest 500 splits and 500 evenly spaced older ones. Memory and time per step still grow with the window.
 - The post-drift metrics use the known drift point, which real streams do not give you.
 
 ## Development

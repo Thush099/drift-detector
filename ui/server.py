@@ -15,6 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -25,6 +27,17 @@ from src.utils import generate_concept_drift_stream  # noqa: E402
 INDEX_HTML = (REPO_ROOT / "ui" / "index.html").read_text(encoding="utf-8")
 
 DETECTOR_MODES = ("adwin", "page_hinkley", "both")
+
+ROLLING_WINDOW = 25
+MAX_CHART_POINTS = 600
+
+
+def rolling_error(errors: np.ndarray) -> np.ndarray:
+    """Trailing mean of the last ``ROLLING_WINDOW`` absolute errors (shorter at the start)."""
+    sums = np.cumsum(np.concatenate(([0.0], errors)))
+    ends = np.arange(1, len(errors) + 1)
+    starts = np.maximum(0, ends - ROLLING_WINDOW)
+    return (sums[ends] - sums[starts]) / (ends - starts)
 
 
 def run_stream(
@@ -49,7 +62,9 @@ def run_stream(
     if detector not in DETECTOR_MODES:
         raise ValueError(f"detector must be one of {list(DETECTOR_MODES)}, got {detector!r}")
 
-    warmup_size = min(100, max(20, drift_at // 2 if drift_at > 0 else data_size // 5))
+    warmup_size = min(
+        100, max(20, drift_at // 2 if drift_at > 0 else data_size // 5), data_size - 1
+    )
     X, y = generate_concept_drift_stream(
         data_size=data_size,
         drift_at=drift_at,
@@ -60,7 +75,17 @@ def run_stream(
     pipeline = DriftDetectorPipeline(detector=detector, warmup_size=warmup_size, seed=seed)
     result = pipeline.run(X, y, drift_at=drift_at)
     payload = result.to_dict()
-    payload["warmup_size"] = warmup_size
+    stride = -(-len(result.static_errors) // MAX_CHART_POINTS)
+    traces = {"static": result.static_errors}
+    traces.update({name: run.errors for name, run in result.runs.items()})
+    payload["timeline"] = {
+        "window": ROLLING_WINDOW,
+        "steps": list(range(warmup_size, data_size, stride)),
+        "traces": {
+            name: np.round(rolling_error(errors)[::stride], 4).tolist()
+            for name, errors in traces.items()
+        },
+    }
     return payload
 
 

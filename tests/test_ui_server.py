@@ -7,6 +7,8 @@ import urllib.request
 
 import pytest
 
+from src.pipeline import DriftDetectorPipeline
+from src.utils import generate_concept_drift_stream
 from ui.server import build_server, run_stream
 
 
@@ -117,3 +119,32 @@ def test_index_disables_heuristic_caching(server):
     observed live because custom do_GET handlers send no cache validators."""
     resp = urllib.request.urlopen(server + "/")
     assert resp.headers.get("Cache-Control") == "no-cache"
+
+
+def test_timeline_traces_are_the_pipeline_errors():
+    """The chart must plot measured errors, not a curve rebuilt from summary averages."""
+    X, y = generate_concept_drift_stream(data_size=400, drift_at=200, seed=7)
+    result = DriftDetectorPipeline(detector="both", warmup_size=100, seed=7).run(X, y, 200)
+    timeline = run_stream(data_size=400, drift_at=200, seed=7)["timeline"]
+
+    assert timeline["steps"] == list(range(100, 400))
+    assert set(timeline["traces"]) == {"static", "adwin", "page_hinkley"}
+    for name, errors in [
+        ("static", result.static_errors),
+        *((name, run.errors) for name, run in result.runs.items()),
+    ]:
+        trace = timeline["traces"][name]
+        assert len(trace) == len(timeline["steps"])
+        assert trace[0] == pytest.approx(errors[0], abs=1e-4)
+        assert trace[150] == pytest.approx(errors[126:151].mean(), abs=1e-4)
+
+
+def test_long_stream_timeline_is_downsampled():
+    timeline = run_stream(data_size=2000, drift_at=1000, detector="page_hinkley")["timeline"]
+    assert len(timeline["steps"]) <= 600
+    assert len(timeline["traces"]["static"]) == len(timeline["steps"])
+
+
+def test_minimum_size_stream_runs():
+    """Same clamp as the CLI: warm-up must stay below the stream length."""
+    assert run_stream(data_size=20, drift_at=20)["warmup_size"] == 19

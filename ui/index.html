@@ -14,7 +14,7 @@
     --rule: #2a2f38;
     --static: #ff7a5c;
     --adaptive: #4cd4c0;
-    --event: #f5c451;
+    --adwin: #8ea8ff;
     --warn: #ff6b5e;
     --mono: "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
     --sans: "Avenir Next", "Segoe UI", system-ui, sans-serif;
@@ -27,7 +27,7 @@
   header h1 { margin: 0; font: 600 clamp(21px, 3.2vw, 30px)/1.15 var(--sans); letter-spacing: -.01em; }
   header h1 em { font-style: normal; color: var(--adaptive); }
   header p { margin: 8px 0 0; max-width: 68ch; color: var(--ink-soft); font-size: 14.5px; }
-  .layout { display: grid; grid-template-columns: minmax(300px, 350px) 1fr; gap: 18px; padding: 18px 24px 56px; }
+  .layout { display: grid; grid-template-columns: minmax(300px, 350px) 1fr; gap: 18px; padding: 18px 24px 56px; align-items: start; }
   @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
   .panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 17px 19px; }
   .panel + .panel { margin-top: 15px; }
@@ -57,7 +57,7 @@
   }
   .error { margin-top: 12px; padding: 10px 12px; border-left: 3px solid var(--warn); background: #2a1c1a; color: var(--warn); font-size: 13px; white-space: pre-wrap; }
 
-  .statgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+  .statgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
   .stat { background: var(--panel); padding: 13px 15px; }
   .stat .k { font: 600 10.5px/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
   .stat .v { font: 600 23px/1.15 var(--mono); margin-top: 5px; font-variant-numeric: tabular-nums; }
@@ -73,9 +73,6 @@
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--rule); }
   th { font: 600 10.5px/1 var(--sans); letter-spacing: .05em; text-transform: uppercase; color: var(--ink-soft); background: var(--panel-2); }
   td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font: 600 10.5px/1.7 var(--sans); }
-  .pill.detect { background: #352c15; color: var(--event); }
-  .pill.none { background: var(--panel-2); color: var(--ink-soft); }
   .wrap { overflow-x: auto; }
   .improve { color: var(--adaptive); font-weight: 600; }
   .worse { color: var(--static); font-weight: 600; }
@@ -148,12 +145,7 @@
       <h2>Rolling error timeline</h2>
       <p class="meta" id="chart-meta"></p>
       <div class="chart-wrap" id="chart"></div>
-      <div class="legend">
-        <span><i class="swatch" style="background:var(--static)"></i> static model error</span>
-        <span><i class="swatch" style="background:var(--adaptive)"></i> adaptive model error</span>
-        <span><i class="swatch" style="background:var(--event)"></i> detection event</span>
-        <span><i class="swatch" style="background:var(--warn)"></i> true drift point</span>
-      </div>
+      <div class="legend" id="legend"></div>
     </div>
 
     <div class="panel" id="runs-panel" hidden>
@@ -175,70 +167,66 @@
   const num = (x, d = 4) => x == null ? "—" : Number(x).toFixed(d);
 
   function renderSummary(r) {
-    const improved = r.adaptive.post_drift_mae < r.static.post_drift_mae;
+    const cut = 1 - r.adaptive.post_drift_mae / r.static.post_drift_mae;
+    const improved = cut > 0;
     const stats = [
       ["Stream length", r.data_size.toLocaleString()],
       ["True drift at", r.drift_at ?? "none"],
       ["Warmup size", r.warmup_size ?? "—"],
       ["Static post-drift MAE", num(r.static.post_drift_mae), "static"],
-      ["Adaptive post-drift MAE", num(r.adaptive.post_drift_mae), "adaptive"],
-      ["Adaptive vs static", improved ? "improved" : "no better", improved ? "adaptive" : "static"],
+      ["Best adaptive MAE", num(r.adaptive.post_drift_mae), "adaptive"],
+      ["Post-drift error", `${Math.abs(100 * cut).toFixed(1)}% ${improved ? "lower" : "higher"}`, improved ? "adaptive" : "static"],
     ];
     $("statgrid").innerHTML = stats.map(([k, v, cls]) =>
       `<div class="stat"><div class="k">${k}</div><div class="v ${cls || ""}">${esc(v)}</div></div>`).join("");
     $("summary-panel").hidden = false;
   }
 
+  const TRACES = {
+    static: ["static model", "var(--static)"],
+    page_hinkley: ["adaptive, Page–Hinkley", "var(--adaptive)"],
+    adwin: ["adaptive, ADWIN", "var(--adwin)"],
+  };
+
   function renderChart(r) {
-    // Reconstruct a rolling error timeline from per-run errors is not serialized; use the
-    // event positions and true drift point to draw an annotated error chart from summary data.
-    const W = 900, H = 300, pad = 40;
-    const runs = Object.values(r.runs || {});
-    const maxErr = Math.max(r.static.overall_mae, r.adaptive.overall_mae, 0.01) * 1.25;
-    const x = (i) => pad + (W - 2 * pad) * (i / Math.max(r.data_size - 1, 1));
-    const y = (e) => H - pad - (H - 2 * pad) * (e / maxErr);
-
-    // Build coarse rolling curves from pre/post-drift MAE as two-segment traces.
-    const driftAt = r.drift_at != null && r.drift_at < r.data_size ? r.drift_at : null;
-    function segment(maeOverall, maePost) {
-      const preErr = driftAt ? Math.max(0, 2 * maeOverall - maePost) : maeOverall;
-      const pts = [];
-      for (let i = 0; i < r.data_size; i += Math.max(1, Math.floor(r.data_size / 60))) {
-        const post = driftAt != null && i >= driftAt;
-        const base = post ? maePost : preErr;
-        const wobble = 0.12 * base * Math.sin(i / 7);
-        pts.push(`${x(i).toFixed(1)},${y(Math.max(0, base + wobble)).toFixed(1)}`);
-      }
-      return pts.join(" ");
-    }
-    const staticPts = segment(r.static.overall_mae, r.static.post_drift_mae);
-    const adaptivePts = segment(r.adaptive.overall_mae, r.adaptive.post_drift_mae);
-
-    const events = [];
-    runs.forEach((run) => (run.events || []).forEach((e) => {
-      const idx = e.step ?? e.index ?? e.position ?? null;
-      if (idx != null) events.push(idx);
-    }));
+    const { steps, traces, window: span } = r.timeline;
+    const W = 900, H = 340, left = 40, right = 12, top = 34, bottom = 30;
+    const maxErr = Math.max(...Object.values(traces).flat(), 0.01) * 1.05;
+    const x = (i) => left + (W - left - right) * (i / Math.max(r.data_size - 1, 1));
+    const y = (e) => H - bottom - (H - top - bottom) * (e / maxErr);
+    const names = Object.keys(TRACES).filter((name) => traces[name]);
 
     const gridY = [0, 0.25, 0.5, 0.75, 1].map((f) => {
       const yy = y(maxErr * f).toFixed(1);
-      return `<line x1="${pad}" x2="${W - pad}" y1="${yy}" y2="${yy}" stroke="var(--rule)" stroke-width="1"/>
-              <text x="4" y="${Number(yy) + 4}" fill="var(--ink-soft)" font-size="10">${(maxErr * f).toFixed(2)}</text>`;
+      return `<line x1="${left}" x2="${W - right}" y1="${yy}" y2="${yy}" stroke="var(--rule)"/>
+              <text x="4" y="${Number(yy) + 4}" fill="var(--ink-soft)" font-size="11">${(maxErr * f).toFixed(2)}</text>`;
+    }).join("");
+    const ticksX = [0, 0.25, 0.5, 0.75, 1].map((f) => {
+      const step = Math.round(f * (r.data_size - 1));
+      return `<text x="${x(step).toFixed(1)}" y="${H - 10}" fill="var(--ink-soft)" font-size="11" text-anchor="${f === 1 ? "end" : "middle"}">${step}</text>`;
     }).join("");
 
-    const eventLines = events.map((idx) =>
-      `<line x1="${x(idx).toFixed(1)}" x2="${x(idx).toFixed(1)}" y1="${pad}" y2="${H - pad}" stroke="var(--event)" stroke-width="1.5" stroke-dasharray="3 3"/>`).join("");
-    const driftLine = driftAt != null
-      ? `<line x1="${x(driftAt).toFixed(1)}" x2="${x(driftAt).toFixed(1)}" y1="${pad}" y2="${H - pad}" stroke="var(--warn)" stroke-width="2"/>
-         <text x="${(x(driftAt) + 5).toFixed(1)}" y="${pad + 12}" fill="var(--warn)" font-size="11">true drift</text>` : "";
+    const warmup = `<rect x="${left}" y="${top}" width="${(x(r.warmup_size) - left).toFixed(1)}" height="${H - top - bottom}" fill="var(--panel-2)"/>
+      <text x="${left + 6}" y="${top + 16}" fill="var(--ink-soft)" font-size="11">warm-up</text>`;
+    const drift = r.drift_at != null && r.drift_at < r.data_size
+      ? `<line x1="${x(r.drift_at).toFixed(1)}" x2="${x(r.drift_at).toFixed(1)}" y1="${top}" y2="${H - bottom}" stroke="var(--ink)" stroke-width="1.5"/>
+         <text x="${(x(r.drift_at) - 6).toFixed(1)}" y="${top + 16}" fill="var(--ink)" font-size="11" text-anchor="end">true drift</text>` : "";
+    const events = r.events.map((e) => {
+      const xx = x(e.step).toFixed(1);
+      return `<line x1="${xx}" x2="${xx}" y1="${top - 6}" y2="${H - bottom}" stroke="${TRACES[e.detector][1]}" stroke-width="1.5" stroke-dasharray="4 3"/>
+              <path d="M${xx} ${top - 4}l-5 -9h10z" fill="${TRACES[e.detector][1]}"/>`;
+    }).join("");
+    const lines = names.map((name) =>
+      `<polyline points="${traces[name].map((e, i) => `${x(steps[i]).toFixed(1)},${y(e).toFixed(1)}`).join(" ")}" fill="none" stroke="${TRACES[name][1]}" stroke-width="2"/>`).join("");
 
-    $("chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Rolling error timeline comparing static and adaptive models">
-      ${gridY}${driftLine}${eventLines}
-      <polyline points="${staticPts}" fill="none" stroke="var(--static)" stroke-width="2.2"/>
-      <polyline points="${adaptivePts}" fill="none" stroke="var(--adaptive)" stroke-width="2.2"/>
+    $("chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Rolling absolute error of the static model and each adaptive run over the stream">
+      ${warmup}${gridY}${ticksX}${drift}${events}${lines}
     </svg>`;
+    $("legend").innerHTML = names.map((name) =>
+      `<span><i class="swatch" style="background:${TRACES[name][1]}"></i> ${TRACES[name][0]}</span>`).join("") +
+      `<span>▾ dashed line: drift detected, model retrained</span>`;
     $("chart-meta").textContent =
-      `${events.length} detection event(s) marked · x-axis 0…${r.data_size} · y-axis absolute error`;
+      `Mean absolute error over the last ${span} predictions, by stream step. ${r.events.length} detection event(s).`;
     $("chart-panel").hidden = false;
   }
 
@@ -246,14 +234,13 @@
     const runs = Object.values(r.runs || {});
     if (!runs.length) { $("runs-panel").hidden = true; return; }
     $("runs-table").innerHTML =
-      `<thead><tr><th>Detector</th><th>Detections</th><th>Retrains</th><th>Overall MAE</th><th>Post-drift MAE</th><th>Events</th></tr></thead><tbody>` +
+      `<thead><tr><th>Detector</th><th>Detected at step</th><th>Retrains</th><th>Overall MAE</th><th>Post-drift MAE</th></tr></thead><tbody>` +
       runs.map((run) => `<tr>
         <td><b>${esc(run.detector)}</b></td>
-        <td class="num">${run.n_detections}</td>
+        <td class="num">${run.events.map((e) => e.step).join(", ") || "none"}</td>
         <td class="num">${run.n_retrains}</td>
         <td class="num">${num(run.overall_mae)}</td>
         <td class="num ${run.post_drift_mae < r.static.post_drift_mae ? "improve" : "worse"}">${num(run.post_drift_mae)}</td>
-        <td>${(run.events || []).length ? `<span class="pill detect">${run.events.length} event(s)</span>` : `<span class="pill none">none</span>`}</td>
       </tr>`).join("") + `</tbody>`;
     $("runs-panel").hidden = false;
   }

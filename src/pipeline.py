@@ -61,6 +61,7 @@ class PipelineResult:
     adaptive_post_drift_mse: float
     events: list[DriftEvent] = field(default_factory=list)
     runs: dict[str, DetectorRunSummary] = field(default_factory=dict)
+    static_errors: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=np.float64))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -361,4 +362,5 @@ class DriftDetectorPipeline:
             adaptive_post_drift_mse=best_run.post_drift_mse,
             events=all_events,
             runs=runs,
+            static_errors=np.abs(y_eval - static_preds),
         )
